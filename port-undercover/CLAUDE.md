@@ -19,6 +19,14 @@ Explain findings plainly and keep commands copy-pasteable.
   skip this repository (package.py does); never run the build or game from inside `original/`.
 
 ## The exe (switched 2026-11-14)
+- TWO SUPPORTED VARIANTS (2026-12-26): `tools/variants.py` identifies `nfs.exe` by SHA-256 and activates
+  `variants/en-1.0.0.1/` or `variants/zh-1.1.2.1/` into root `game.toml`, `globals.toml` and
+  `mods/core/nfsu/nfsu.c`, writing `build/variant.json` (`language`, `menu_pause_at`). The Chinese 1.1.2.1
+  build has SHA-256 `2dedfe5769b0b943a79b4ec47e885f050e5672459b4b9d99221e70345ac4933f`, the same 1.1.2.1 code
+  layout as `docs/nfsu-1.1.2.1/` plus Chinese localization (`LANGUAGES/Chinese_*_*.bin`, chunk `0x39001`), and
+  registry `Language = "Chinese (Simplified)"` (or `"Chinese (Traditional)"` with `--language`). Its F10
+  main-loop step is `FUN_00692cf0` (vs `FUN_006ae4c0` in 1.0.0.1). `setup.py`'s `analysis_done()` checks
+  `inputs.json`'s SHA-256 so a variant switch never reuses stale Ghidra listings.
 - SUPPORTED NOW: `nfs.exe` FileVersion **1.0.0.1**, PE timestamp 2008-12-04 01:03:33, 10,584,064 bytes, SHA-256
   `d1ecded04cbba387c99299d2159b29b5c04b1d095293013caa4b404a43c7d2e9`; no SecuROM (sections .text 0x401000,
   .rdata 0xbd6000, .data 0xd1f000, .tls, .rsrc 0x1374000-0x1375220, .reloc; image end 0x1408000; entry 0x008aec55).

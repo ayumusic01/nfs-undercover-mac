@@ -441,7 +441,7 @@ impl SetupApp {
                     Some(g) => (g.display().to_string(), TEXT),
                     None => (
                         format!(
-                            "Choose or drop {} from your own Steam copy of the game, copied from the Windows PC where Steam installed it (version {}).",
+                            "Choose or drop {} from your own copy of the game (version {}).",
                             self.cfg.executable,
                             logic::GAME_VERSION
                         ),

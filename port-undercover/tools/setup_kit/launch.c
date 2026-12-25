@@ -34,6 +34,11 @@
 #define PROFILE_NAME "NFS Undercover"
 #define GAME_BINARY "UndercoverRecomp"
 #define LOGS_KEPT 10
+// The main-loop step where the F10 menu pauses the game, set by package.py from the active
+// nfs.exe variant (1.0.0.1: FUN_006ae4c0, 1.1.2.1: FUN_00692cf0).
+#ifndef NFSU_MENU_PAUSE_AT
+#define NFSU_MENU_PAUSE_AT "6ae4c0"
+#endif
 
 static void mkdirs(const char *path) {
     char buf[PATH_MAX];
@@ -190,10 +195,10 @@ int main(int argc, char **argv) {
     }
 
     set_default("RECOMP_PROFILE_DIR", profile);
-    // The F10 menu pauses the game at its main-loop step (FUN_006ae4c0) on the main thread, which services the
-    // window, so menu keys keep arriving while it waits (kit hooks.cpp; parking the render thread at Present froze
-    // the menu: no keys reached it).
-    set_default("RECOMP_MENU_PAUSE_AT", "6ae4c0");
+    // The F10 menu pauses the game at its main-loop step (FUN_006ae4c0 in 1.0.0.1, FUN_00692cf0 in 1.1.2.1) on the
+    // main thread, which services the window, so menu keys keep arriving while it waits (kit hooks.cpp; parking the
+    // render thread at Present froze the menu: no keys reached it). package.py passes the active variant's address.
+    set_default("RECOMP_MENU_PAUSE_AT", NFSU_MENU_PAUSE_AT);
     // An Xbox / PlayStation pad: the game finds pads through DirectInput and drives one whose device path has "IG_"
     // through XInput (kit dinput.cpp DIPROP_GUIDANDPATH; 2026-11-22, the person's Xbox pad did nothing in game).
     set_default("RECOMP_DINPUT_XINPUT_PATH", "1");

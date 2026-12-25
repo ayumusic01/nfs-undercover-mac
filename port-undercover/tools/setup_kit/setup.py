@@ -11,10 +11,14 @@ settings, VltEd scripts) -> package "Need for Speed Undercover.app" with them. E
 else stays on this Mac. The Setup app (tools/installer/) runs this and reads its "n/7" step lines."""
 import argparse
 import hashlib
+import json
 import platform
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import variants
 
 try:
     import tomllib
@@ -99,8 +103,9 @@ def check_game(game, cfg):
              "folder again from the disc or the original installation; every one of these files is part of a "
              "full install.")
     if sha(exe) != cfg["game"]["sha256"]:
-        fail(f"This {name} can't be used. The port is built for one exact nfs.exe: the PC game's last version, "
-             "without SecuROM disc protection (SHA-256 " + cfg["game"]["sha256"][:12] + "...). Nothing was changed.")
+        fail(f"This {name} can't be used. Supported versions: " +
+             ", ".join(v["label"] + " (" + s[:12] + "...)" for s, v in variants.VARIANTS.items()) +
+             ". Nothing was changed.")
     say(f"  {name}: OK")
     for name, digest in DLLS.items():
         p = find(game, name)
@@ -139,8 +144,25 @@ def check_mods(mods):
 
 
 def analysis_done(cfg):
+    """Reuse Ghidra's listing only when it was made from these exact images.
+
+    The exporter records the image's SHA-256 in inputs.json. Switching between
+    the English 1.0.0.1 and Chinese 1.1.2.1 exe must not reuse stale functions.
+    """
     out = ROOT / "analysis/decompiled"
-    return all((out / name / "functions.tsv").is_file() for name in (cfg["game"]["executable"], *DLLS))
+    images = [(cfg["game"]["executable"].lower(), cfg["game"]["sha256"])]
+    images += [(n.lower(), cfg["modules"]["aux"][k]["sha256"])
+               for k, n in (("a_msvcr80", "msvcr80.dll"), ("b_msvcp80", "msvcp80.dll"))]
+    for name, digest in images:
+        inputs = out / name / "inputs.json"
+        if not (out / name / "functions.tsv").is_file() or not inputs.is_file():
+            return False
+        try:
+            if json.loads(inputs.read_text()).get("executable_sha256") != digest:
+                return False
+        except (ValueError, OSError):
+            return False
+    return True
 
 
 def main():
@@ -155,6 +177,8 @@ def main():
     ap.add_argument("--check-only", action="store_true", help="only check the game folder")
     ap.add_argument("--ghidra-home", type=Path, help="use this Ghidra 12.1.3 instead of downloading one")
     ap.add_argument("--java-home", type=Path, help="use this Java runtime (21 or later) instead of downloading one")
+    ap.add_argument("--language", default="auto", choices=["auto", *variants.CHINESE_LANGUAGES],
+                    help="Chinese variant only: the language shown in the game (default: Chinese (Simplified))")
     args = ap.parse_args()
     if platform.machine() != "arm64":
         fail("this Python runs under Rosetta (Intel). Run ./setup.sh, which picks a native Apple Silicon Python.")
@@ -162,10 +186,12 @@ def main():
     ENV = dict(os.environ, PATH=str(Path(PY).parent) + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"))
     (ROOT / "build").mkdir(exist_ok=True)
     LOG.write_text("")
-    cfg = tomllib.loads((ROOT / "game.toml").read_text())
     game = args.game.expanduser().resolve()
+    variant = variants.activate(game, ROOT, args.language)
+    cfg = tomllib.loads((ROOT / "game.toml").read_text())
 
     say("1/7 Checking your game folder")
+    say(f"  variant: {variant['label']} ({variant['sha256'][:12]}...)")
     check_game(game, cfg)
     if args.check_only:
         say("Check passed. Nothing was changed.")
@@ -209,7 +235,8 @@ def main():
 
     say("7/7 Packaging")
     out = args.out.expanduser().resolve()
-    package = [PY, "tools/setup_kit/package.py", "--game", game, "--out", out, "--mods", mods]
+    package = [PY, "tools/setup_kit/package.py", "--game", game, "--out", out, "--mods", mods,
+               "--language", args.language]
     run(package)
     say(f"\nDone: {out / (APP_NAME + '.app')}\nYour saves and settings will be in "
         f"~/Library/Application Support/{PROFILE}/.")

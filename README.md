@@ -6,9 +6,11 @@ its x86 code is translated to C ahead of time (static recompilation) and compile
 renderer, native sound and controller support, a settings page (F10) and five community mods built in
 (settings mods only — see below).
 
-> **You need your own personal Steam copy of the game** — *Need for Speed: Undercover* bought on **your** Steam
-> account and installed by Steam on a Windows PC. Not just any copy: the port is made for the exact `nfs.exe` Steam
-> installs (version 1.0.0.1, without SecuROM). A disc copy has a different, protected `nfs.exe` and cannot be used.
+> **You need your own personal copy of the game** — *Need for Speed: Undercover* installed on a Windows PC.
+> Not just any copy: the port supports two exact unprotected `nfs.exe` builds — the English Steam 1.0.0.1
+> (`d1ecded0…c7d2e9`) and the Chinese 1.1.2.1 (`2dedfe57…ac4933f`). A disc copy has a different, SecuROM-protected
+> `nfs.exe` and cannot be used. The Chinese build defaults to 简体中文; pass `--language "Chinese (Traditional)"`
+> to `setup.sh` / `setup.py` for 繁體中文.
 >
 > This repository and its releases contain **no game code, no game files and nothing made from game files**. The
 > Setup app carries the port's source code and the scripts of a few settings mods; the game itself is built from your
@@ -40,7 +42,7 @@ Tested on an M4 Pro MacBook Pro with macOS 26: a full first build took about 15 
 
 ## How to use
 
-1. **Buy and install the game on Steam on a Windows PC** (your own Steam account).
+1. **Install the game on a Windows PC** (your own English Steam 1.0.0.1 or Chinese 1.1.2.1 copy, without SecuROM).
 2. **Copy the whole installed game folder to your Mac** (the folder with `nfs.exe`, `GLOBAL`, `TRACKS`, `CARS`, …;
    usually `C:\Program Files (x86)\Steam\steamapps\common\Need for Speed Undercover`).
 3. Download **Need for Speed Undercover Setup** from the [latest release](../../releases/latest), unzip it and open
@@ -58,8 +60,8 @@ quicker with them).
 
 ### What the build does (7 steps)
 
-1. **Checks your game folder:** the SHA-256 of `nfs.exe` (`d1ecded0…c7d2e9`), `msvcr80.dll` and `msvcp80.dll`, and
-   the folders the game needs.
+1. **Checks your game folder:** identifies the `nfs.exe` variant by SHA-256 (`d1ecded0…c7d2e9` English 1.0.0.1 or
+   `2dedfe57…ac4933f` Chinese 1.1.2.1), checks `msvcr80.dll` and `msvcp80.dll`, and checks the folders the game needs.
 2. **Links the game** (nothing in it is changed).
 3. **Prepares the game's runtime DLLs** (relocated copies).
 4. **Analyses `nfs.exe`** with Ghidra (once).

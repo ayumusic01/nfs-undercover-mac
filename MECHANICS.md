@@ -46,7 +46,7 @@ tools/setup_kit/setup.py and package.py, in port-undercover/), not estimates.
 | Rule | Value | Source |
 |---|---|---|
 | What the user gives | only nfs.exe from the game folder copied from the Windows PC (or the folder, dropped) | person's request |
-| Supported nfs.exe | 1.0.0.1, the Steam build, 10,584,064 bytes, no SecuROM, SHA-256 d1ecded0…c7d2e9 | port game.toml [game] sha256 |
+| Supported nfs.exe | English 1.0.0.1 (Steam, 10,584,064 bytes, SHA-256 d1ecded0…c7d2e9) and Chinese 1.1.2.1 (15,918,352 bytes, SHA-256 2dedfe57…ac4933f), both without SecuROM; setup selects a variant by SHA-256 | port tools/variants.py, variants/*/game.toml |
 | Runtime DLLs checked | msvcr80.dll 02bdde38…, msvcp80.dll 2026f3c4… | port tools/setup_kit/setup.py DLLS |
 | Required folders / files | from the port's game.toml [setup] required_dirs and required_files | port game.toml |
 | Payload (inside the app) | source.tar.gz (port source without original/, rebased/, analysis/, build/, dist/, .venv), mods_to_add/ (release 1.2.0: the VltEd scripts of Redux's parameters, Revamped Pursuits and Hard Drivers - 9 files) + mods_to_add.sha256, pgo/game.profdata | build.rs, make_setup_app.sh |

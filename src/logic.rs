@@ -14,9 +14,16 @@ pub const DEFAULT_EXE: &str = "nfs.exe";
 /// Who made this Setup app and with what (the person, 2026-11-25), shown in the window and the Read Me.
 pub const DEVELOPER: &str = "DayvuJoness";
 pub const CREDIT_LINE: &str = "By DayvuJoness, made with Claude and Craft Anything. Based on the Need for Speed Carbon Setup app by vasist15-source.";
-/// The port's nfs.exe (its game.toml [game] sha256): the Steam 1.0.0.1, 10,584,064 bytes, no SecuROM.
-pub const GAME_VERSION: &str = "1.0.0.1, Steam";
+/// Supported nfs.exe variants (English Steam 1.0.0.1 and Chinese 1.1.2.1), both without SecuROM.
+pub const GAME_VERSION: &str = "1.0.0.1 (Steam) or 1.1.2.1 (Chinese)";
 pub const DEFAULT_EXE_SHA256: &str = "d1ecded04cbba387c99299d2159b29b5c04b1d095293013caa4b404a43c7d2e9";
+pub const CHINESE_EXE_SHA256: &str = "2dedfe5769b0b943a79b4ec47e885f050e5672459b4b9d99221e70345ac4933f";
+/// The supported hashes, matching port-undercover/tools/variants.py; the setup selects the matching
+/// game.toml / globals.toml / core.nfsu variant from this hash before building.
+pub const SUPPORTED_EXE_SHA256: [(&str, &str); 2] = [
+    (DEFAULT_EXE_SHA256, "English 1.0.0.1, Steam"),
+    (CHINESE_EXE_SHA256, "Chinese 1.1.2.1 (简体/繁体)"),
+];
 /// The installer's payload: the port's source (no game files) and the built-in mods with their SHA-256 list.
 pub const SOURCE_ARCHIVE: &str = "source.tar.gz";
 pub const MODS_FOLDER: &str = "mods_to_add";
@@ -527,17 +534,20 @@ pub fn check_game_folder(game: &Path, cfg: &PortConfig) -> GameCheck {
         Ok(d) => d,
         Err(e) => return fail(format!("Could not read {exe_name}: {e}")),
     };
-    if let Some(pinned) = &cfg.sha256 {
-        if &digest != pinned {
-            return GameCheck { ok: false, text: wrong_exe_text(exe_name), sha256: Some(digest) };
-        }
+    let payload_hash = cfg.sha256.as_deref();
+    let supported = SUPPORTED_EXE_SHA256.iter().any(|(hash, _)| *hash == digest.as_str());
+    // Accept either supported variant (the port's setup picks the matching files from the hash);
+    // if a future payload pins a different hash, keep honouring that too.
+    if !supported && payload_hash != Some(digest.as_str()) {
+        return GameCheck { ok: false, text: wrong_exe_text(exe_name), sha256: Some(digest) };
     }
     GameCheck { ok: true, text: format!("{exe_name}: OK"), sha256: Some(digest) }
 }
 
 pub fn wrong_exe_text(exe: &str) -> String {
+    let versions = SUPPORTED_EXE_SHA256.iter().map(|(_, label)| *label).collect::<Vec<_>>().join(" / ");
     format!(
-        "This {exe} can't be used. The port is built for one exact {exe}: the one Steam installs for your own Steam copy of the game (version {GAME_VERSION}, without SecuROM). A disc copy's {exe} is a different, protected program. Nothing was changed."
+        "This {exe} can't be used. Supported versions (without SecuROM): {versions}. A disc copy's {exe} is a different, protected program. Nothing was changed."
     )
 }
 
@@ -550,16 +560,16 @@ pub fn read_me_text() -> String {
         "{GAME_APP_NAME} - Setup
 {CREDIT_LINE}
 
-This app builds the native Mac version of {GAME_TITLE} from YOUR OWN personal Steam copy of the PC game.
+This app builds the native Mac version of {GAME_TITLE} from YOUR OWN personal copy of the PC game.
 It holds no game files: it carries the port's source code and the built-in settings mods, and builds the game on
 your Mac from your {DEFAULT_EXE}. Everything happens on your Mac; nothing of your game is uploaded.
 
 You need:
   - An Apple Silicon Mac (M1 or later).
-  - Your own personal Steam copy of the game: Need for Speed: Undercover bought on your Steam account and
-    installed by Steam on a Windows PC, its whole installed folder copied to this Mac (the one with {DEFAULT_EXE},
-    GLOBAL, TRACKS, CARS and so on). Not just any copy: the port is built for the exact {DEFAULT_EXE} Steam
-    installs (version {GAME_VERSION}, without SecuROM); a disc copy or someone else's files will not do.
+  - Your own personal copy of the game: Need for Speed: Undercover, its whole installed folder on this Mac (the
+    one with {DEFAULT_EXE}, GLOBAL, TRACKS, CARS and so on). Not just any copy: the port supports the exact
+    {DEFAULT_EXE} of version {GAME_VERSION}, without SecuROM (Chinese 1.1.2.1 defaults to 简体中文; pass
+    --language to setup.py for 繁體中文); a disc copy or someone else's files will not do.
   - About 15 GB free, an internet connection for the first build (it downloads its build tools: Python packages,
     Ghidra and a Java runtime), and time: the one-time analysis of {DEFAULT_EXE} is the long part.
 

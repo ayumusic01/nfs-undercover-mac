@@ -30,6 +30,9 @@ except ModuleNotFoundError:  # Python < 3.11
     import tomli as tomllib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import variants
+
 ROOT = Path(__file__).resolve().parents[2]
 KIT = Path(__file__).resolve().parent
 APP_NAME = "Need for Speed Undercover"
@@ -180,8 +183,12 @@ def main():
     ap.add_argument("--icon", type=Path, help="a picture to use as the app icon (default: the game's own icon)")
     ap.add_argument("--mods", type=Path, default=ROOT / "dist/mods_to_add",
                     help="the folder with the game mods the app carries (default dist/mods_to_add; skipped if absent)")
+    ap.add_argument("--language", default="auto", choices=["auto", *variants.CHINESE_LANGUAGES],
+                    help="registry Language for the Chinese variant (default: build/variant.json's choice)")
     a = ap.parse_args()
 
+    meta = variants.load(ROOT)
+    menu_pause_at = meta.get("menu_pause_at", "6ae4c0")
     cfg = tomllib.loads((ROOT / "game.toml").read_text())
     BINARY = cfg["game"]["app_name"]
     exe_name = cfg["game"]["executable"]
@@ -213,15 +220,19 @@ def main():
     res = tmp / "Contents/Resources"
 
     launch = tmp / "Contents/MacOS/Launch"
-    subprocess.run(["/usr/bin/clang", "-O2", "-Wall", "-mmacosx-version-min=13.0", "-o", str(launch),
+    subprocess.run(["/usr/bin/clang", "-O2", "-Wall", "-mmacosx-version-min=13.0",
+                    f'-DNFSU_MENU_PAUSE_AT="{menu_pause_at}"', "-o", str(launch),
                     str(KIT / "launch.c"), "-framework", "CoreFoundation"], check=True)
     (res / "Defaults").mkdir(exist_ok=True)
     for n in ("registry.json", "mod-settings.json"):
         shutil.copyfile(KIT / "defaults" / n, res / "Defaults" / n)
-    language = game_language(game)
+    language = (meta.get("language") if a.language == "auto" else
+                a.language if a.language != "auto" else None)
+    if meta.get("id") != "zh-1.1.2.1":
+        language = game_language(game)  # 1.0.0.1: derive the speech language from the installed .big files
     if language:
         set_default_language(res / "Defaults/registry.json", language)
-        print(f"language: {language} (the only language in your game folder)")
+        print(f"language: {language}")
     for n in ("LICENSE", "NOTICE"):
         if (ROOT / n).exists():
             shutil.copyfile(ROOT / n, res / n)
