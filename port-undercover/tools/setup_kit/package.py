@@ -183,8 +183,8 @@ def main():
     ap.add_argument("--icon", type=Path, help="a picture to use as the app icon (default: the game's own icon)")
     ap.add_argument("--mods", type=Path, default=ROOT / "dist/mods_to_add",
                     help="the folder with the game mods the app carries (default dist/mods_to_add; skipped if absent)")
-    ap.add_argument("--language", default="auto", choices=["auto", *variants.CHINESE_LANGUAGES],
-                    help="registry Language for the Chinese variant (default: build/variant.json's choice)")
+    ap.add_argument("--language", default="auto", choices=["auto", "none", *variants.CHINESE_LANGUAGES],
+                    help="registry Language shown in the game (default: build/variant.json's choice; none = English)")
     a = ap.parse_args()
 
     meta = variants.load(ROOT)
@@ -219,20 +219,33 @@ def main():
     shutil.rmtree(tmp / "Contents/_CodeSignature", ignore_errors=True)
     res = tmp / "Contents/Resources"
 
+    if a.language == "none":
+        language = None
+    elif a.language != "auto":
+        language = a.language
+    else:
+        language = meta.get("language")
+        if language is None:
+            language = game_language(game)  # derive the speech language from the installed .big files
+
+    LANG_PREFIXES = {"Chinese (Simplified)": "Chinese_Simp",
+                     "Chinese (Traditional)": "Chinese_Trad"}
+    lang_prefix = LANG_PREFIXES.get(language)
     launch = tmp / "Contents/MacOS/Launch"
-    subprocess.run(["/usr/bin/clang", "-O2", "-Wall", "-mmacosx-version-min=13.0",
-                    f'-DNFSU_MENU_PAUSE_AT="{menu_pause_at}"', "-o", str(launch),
-                    str(KIT / "launch.c"), "-framework", "CoreFoundation"], check=True)
+    clang = ["/usr/bin/clang", "-O2", "-Wall", "-mmacosx-version-min=13.0",
+             f'-DNFSU_MENU_PAUSE_AT="{menu_pause_at}"']
+    if lang_prefix:
+        clang.append(f'-DNFSU_LANG_PREFIX="{lang_prefix}"')
+    clang += ["-o", str(launch), str(KIT / "launch.c"), "-framework", "CoreFoundation"]
+    subprocess.run(clang, check=True)
     (res / "Defaults").mkdir(exist_ok=True)
     for n in ("registry.json", "mod-settings.json"):
         shutil.copyfile(KIT / "defaults" / n, res / "Defaults" / n)
-    language = (meta.get("language") if a.language == "auto" else
-                a.language if a.language != "auto" else None)
-    if meta.get("id") != "zh-1.1.2.1":
-        language = game_language(game)  # 1.0.0.1: derive the speech language from the installed .big files
     if language:
         set_default_language(res / "Defaults/registry.json", language)
         print(f"language: {language}")
+    if lang_prefix:
+        print(f"language files: {lang_prefix}_*")
     for n in ("LICENSE", "NOTICE"):
         if (ROOT / n).exists():
             shutil.copyfile(ROOT / n, res / n)

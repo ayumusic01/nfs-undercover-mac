@@ -5,7 +5,9 @@ The kit builds one executable at a time from ROOT/game.toml, ROOT/globals.toml
 and ROOT/mods/core/nfsu/nfsu.c. Two unprotected PC installs of Need for Speed:
 Undercover are supported; both are identified by the SHA-256 of nfs.exe:
 
-  en-1.0.0.1  the English 1.0.0.1 release the port was developed on
+  en-1.0.0.1  the English 1.0.0.1 release the port was developed on (ships
+              official Chinese_Simp_*/Chinese_Trad_* language files and the
+              "Chinese (Simplified)" option in nfs.exe's language table)
   zh-1.1.2.1  the Chinese 1.1.2.1 release (1.1.2.1 code with Chinese
               localization: registry Language = "Chinese (Simplified)" or
               "Chinese (Traditional)" selects LANGUAGES\\Chinese_*_*.bin and
@@ -29,7 +31,10 @@ VARIANTS = {
     "d1ecded04cbba387c99299d2159b29b5c04b1d095293013caa4b404a43c7d2e9": {
         "id": "en-1.0.0.1",
         "label": "English 1.0.0.1",
-        "language": None,          # no registry Language override: the game's English default
+        # The official 1.0.0.1 install ships Chinese_Simp_*/Chinese_Trad_* language
+        # files and nfs.exe itself lists "Chinese (Simplified)" in its language table.
+        # Select Simplified Chinese by default; use --language none for English.
+        "language": "Chinese (Simplified)",
         "menu_pause_at": "6ae4c0", # FUN_006ae4c0, the main-loop step
     },
     "2dedfe5769b0b943a79b4ec47e885f050e5672459b4b9d99221e70345ac4933f": {
@@ -85,9 +90,11 @@ def activate(game, root=ROOT, language="auto"):
         )
     meta = dict(variant)
     meta["sha256"] = digest
-    if language and language != "auto":
+    if language == "none":
+        meta["language"] = None
+    elif language and language != "auto":
         if language not in CHINESE_LANGUAGES:
-            raise SystemExit("--language must be one of: %s" % ", ".join(CHINESE_LANGUAGES))
+            raise SystemExit("--language must be one of: none, auto, %s" % ", ".join(CHINESE_LANGUAGES))
         meta["language"] = language
     source = root / "variants" / meta["id"]
     for rel in ("game.toml", "globals.toml", "mods/core/nfsu/nfsu.c"):

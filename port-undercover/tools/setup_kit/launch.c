@@ -210,6 +210,12 @@ int main(int argc, char **argv) {
     set_default("RECOMP_SETTINGS_DEFAULTS", path);
     snprintf(path, sizeof path, "%s/registry.json", profile);
     set_default("RECOMP_REGISTRY", path);
+    // English 1.0.0.1's language table can fail to resolve the registry's
+    // "Chinese (Simplified)" name and falls back to LANGUAGES\UNKNOWN_*.BIN;
+    // the runtime redirects those to the official Chinese_* files.
+#ifdef NFSU_LANG_PREFIX
+    set_default("RECOMP_LANG_PREFIX", NFSU_LANG_PREFIX);
+#endif
     snprintf(path, sizeof path, "%s/nfs.exe", game);
     set_default("RECOMP_EXE", path);
     set_default("RECOMP_LOG", "1");

@@ -177,8 +177,8 @@ def main():
     ap.add_argument("--check-only", action="store_true", help="only check the game folder")
     ap.add_argument("--ghidra-home", type=Path, help="use this Ghidra 12.1.3 instead of downloading one")
     ap.add_argument("--java-home", type=Path, help="use this Java runtime (21 or later) instead of downloading one")
-    ap.add_argument("--language", default="auto", choices=["auto", *variants.CHINESE_LANGUAGES],
-                    help="Chinese variant only: the language shown in the game (default: Chinese (Simplified))")
+    ap.add_argument("--language", default="auto", choices=["auto", "none", *variants.CHINESE_LANGUAGES],
+                    help="language shown in the game (default: Chinese (Simplified); none = English)")
     args = ap.parse_args()
     if platform.machine() != "arm64":
         fail("this Python runs under Rosetta (Intel). Run ./setup.sh, which picks a native Apple Silicon Python.")
