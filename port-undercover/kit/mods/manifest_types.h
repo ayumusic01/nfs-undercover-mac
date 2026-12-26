@@ -33,6 +33,8 @@ struct ModSetting {
     std::string group, help, apply, choices;
     // The menu in Russian (2026-11-17, menu_lang.cpp): label_ru, help_ru, choices_ru; empty = none.
     std::string label_ru, help_ru, choices_ru;
+    // The menu in Chinese (2026-12-26, menu_lang.cpp): label_zh, help_zh, choices_zh; empty = none.
+    std::string label_zh, help_zh, choices_zh;
 };
 
 // A manifest as parsed. The first seven members are listed first and in this

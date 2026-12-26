@@ -10,7 +10,7 @@ renderer, native sound and controller support, a settings page (F10) and five co
 > Not just any copy: the port supports two exact unprotected `nfs.exe` builds — the English Steam 1.0.0.1
 > (`d1ecded0…c7d2e9`) and the Chinese 1.1.2.1 (`2dedfe57…ac4933f`). A disc copy has a different, SecuROM-protected
 > `nfs.exe` and cannot be used. The Chinese build defaults to 简体中文; pass `--language "Chinese (Traditional)"`
-> to `setup.sh` / `setup.py` for 繁體中文.
+> to `setup.sh` / `setup.py` for 繁體中文. The F10 settings menu follows the game's language (English, Russian or Chinese).
 >
 > This repository and its releases contain **no game code, no game files and nothing made from game files**. The
 > Setup app carries the port's source code and the scripts of a few settings mods; the game itself is built from your

@@ -1,5 +1,6 @@
 # Writes mods/core/nfsu/mod.toml's [settings] from the table below (English + Russian, detailed hints).
-import json, sys
+# Existing Chinese translations (label_zh/help_zh/choices_zh) are carried over for unchanged keys.
+import json, re, sys
 S = []
 def add(key, typ, default, apply, group, label, label_ru, help, help_ru, choices=None, choices_ru=None, mn=None, mx=None,
         step=None, unit=None):
@@ -28,6 +29,20 @@ for s in S:
     lines.append(f'{s["key"]} = {{ ' + ", ".join(parts) + " }")
 p = "mods/core/nfsu/mod.toml"
 t = open(p, encoding="utf-8").read()
+old_zh, old_en = {}, {}
+for row in t.splitlines():
+    m = re.match(r'^([a-z0-9_]+) = \{ (.*) \}$', row)
+    if m:
+        f = dict(re.findall(r'([a-z_]+) = "([^"]*)"', m.group(2)))
+        old_zh[m.group(1)] = {k: v for k, v in f.items() if k.endswith("_zh")}
+        old_en[m.group(1)] = (f.get("label"), f.get("help"), f.get("choices"))
+for i, s in enumerate(S):
+    prev = old_zh.get(s["key"], {})
+    if (prev.get("label_zh") and prev.get("help_zh") and
+            old_en.get(s["key"]) == (s["label"], s["help"], s.get("choices"))):
+        lines[i] += f', label_zh = {q(prev["label_zh"])}, help_zh = {q(prev["help_zh"])}'
+        if "choices" in s and prev.get("choices_zh"):
+            lines[i] += f', choices_zh = {q(prev["choices_zh"])}'
 head = t[:t.index("\n[settings]\n") + 1]
 open(p, "w", encoding="utf-8").write(head + "[settings]\n" + "\n".join(lines) + "\n")
 print(len(S), "settings written")

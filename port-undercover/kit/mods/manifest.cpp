@@ -364,6 +364,8 @@ ModManifest mods_parse_manifest(const std::string &text, std::string *error) {
         s.help = text("help", 1200);
         s.label_ru = text("label_ru", 400);
         s.help_ru = text("help_ru", 2400);
+        s.label_zh = text("label_zh", 400);
+        s.help_zh = text("help_zh", 2400);
         s.apply = text("apply", 20);
         static const char *const applies[] = {"live", "renderer", "next_screen", "next_event",
                                               "new_career", "restart", "game_video"};
@@ -373,6 +375,7 @@ ModManifest mods_parse_manifest(const std::string &text, std::string *error) {
         if (s.kind == POP_SETTING_INT) {
             s.choices = text("choices", 400);
             s.choices_ru = text("choices_ru", 1200);
+            s.choices_zh = text("choices_zh", 1200);
             if (!s.choices.empty() &&
                 int64_t(std::count(s.choices.begin(), s.choices.end(), '|')) != s.max - s.min)
                 s.choices.clear(); // one label per value, or none

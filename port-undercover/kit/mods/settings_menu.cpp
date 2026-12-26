@@ -1211,7 +1211,7 @@ bool mods_menu_snapshot(MenuSnapshot *out) {
         MenuLine l = line_for(v[i]);
         if (l.adjustable && l.switch_on < 0 && v[i].src != SRC_SETTING && (l.value == "On" || l.value == "Off"))
             l.switch_on = l.value == "On" ? 1 : 0;
-        // In the game's language (menu_lang.cpp): English unless the game is Russian.
+        // In the game's language (menu_lang.cpp): English, Russian or Chinese.
         l.label = mods_menu_tr(l.label);
         l.value = mods_menu_tr(l.value);
         l.help = mods_menu_tr(l.help);

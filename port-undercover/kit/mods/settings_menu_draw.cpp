@@ -204,7 +204,8 @@ int text(Canvas &c, const Font &f, int x, int y, const std::string &s, Rgba ink,
     return x - x0;
 }
 
-// Word-wrapped lines no wider than width.
+// Word-wrapped lines no wider than width. A word that is wider on its own (Chinese text has no
+// spaces) is broken between UTF-8 characters so it stays inside the help card.
 std::vector<std::string> wrap(const Font &f, const std::string &s, int width) {
     std::vector<std::string> lines;
     std::string line, word;
@@ -212,13 +213,34 @@ std::vector<std::string> wrap(const Font &f, const std::string &s, int width) {
         if (word.empty())
             return;
         const std::string trial = line.empty() ? word : line + " " + word;
-        if (!line.empty() && measure(f, trial) > width) {
-            lines.push_back(line);
-            line = word;
-        } else {
+        if (measure(f, trial) <= width) {
             line = trial;
+            word.clear();
+            return;
         }
-        word.clear();
+        if (!line.empty()) {
+            lines.push_back(line);
+            line.clear();
+        }
+        if (measure(f, word) <= width) {
+            line = word;
+            word.clear();
+            return;
+        }
+        std::string chunk;
+        for (size_t i = 0; i < word.size();) {
+            size_t n = 1;
+            while (i + n < word.size() && (uint8_t(word[i + n]) & 0xc0) == 0x80)
+                ++n;
+            const std::string part = word.substr(i, n);
+            if (!chunk.empty() && measure(f, chunk + part) > width) {
+                lines.push_back(chunk);
+                chunk.clear();
+            }
+            chunk += part;
+            i += n;
+        }
+        word = chunk;
     };
     for (char ch : s) {
         if (ch == ' ' || ch == '\n') {
@@ -231,6 +253,7 @@ std::vector<std::string> wrap(const Font &f, const std::string &s, int width) {
             word += ch;
         }
     }
+    flush_word();
     flush_word();
     if (!line.empty())
         lines.push_back(line);

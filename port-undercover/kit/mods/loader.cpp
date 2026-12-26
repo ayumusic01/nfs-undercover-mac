@@ -718,6 +718,10 @@ bool mods_load_all() {
                 mods_menu_tr_add(s.help, s.help_ru);
                 if (!s.choices_ru.empty())
                     mods_menu_tr_add_choices(s.choices, s.choices_ru);
+                mods_menu_tr_add_zh(s.label, s.label_zh);
+                mods_menu_tr_add_zh(s.help, s.help_zh);
+                if (!s.choices_zh.empty())
+                    mods_menu_tr_add_zh_choices(s.choices, s.choices_zh);
             }
             // The loader's own [assets] insertion happens BEFORE the public
             // window opens: it is the loader pushing a layer on the mod's
