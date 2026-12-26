@@ -613,6 +613,36 @@ enum {
     DIDC_OFF_dwPOVs = 0x14,
 };
 static const uint32_t DIDC_ATTACHED = 0x00000001u;
+static const uint32_t DIDC_FORCEFEEDBACK = 0x00000100u;
+
+// Predefined DirectInput force-feedback effect GUIDs share
+// 13541Cxx-8E33-11D0-9AD0-00A0C9A06E35; the first dword names the effect.
+enum {
+    DIEFT_CONSTANTFORCE = 0x13541C20u,
+    DIEFT_RAMPFORCE = 0x13541C21u,
+    DIEFT_SQUARE = 0x13541C22u,
+    DIEFT_SINE = 0x13541C23u,
+    DIEFT_TRIANGLE = 0x13541C24u,
+    DIEFT_SAWTOOTHUP = 0x13541C25u,
+    DIEFT_SAWTOOTHDOWN = 0x13541C26u,
+    DIEFT_SPRING = 0x13541C27u,
+    DIEFT_DAMPER = 0x13541C28u,
+    DIEFT_INERTIA = 0x13541C29u,
+    DIEFT_FRICTION = 0x13541C2Au,
+    DIEFT_CUSTOMFORCE = 0x13541C2Bu,
+};
+// DISFFC_* (DirectX 7 CONST_DISFFCFLAGS)
+static const uint32_t DISFFC_RESET = 0x00000001u;
+static const uint32_t DISFFC_STOPALL = 0x00000002u;
+static const uint32_t DISFFC_PAUSE = 0x00000004u;
+static const uint32_t DISFFC_CONTINUE = 0x00000008u;
+static const uint32_t DISFFC_SETACTUATORSON = 0x00000010u;
+static const uint32_t DISFFC_SETACTUATORSOFF = 0x00000020u;
+// DIGFFS_* in the DIDEVICESTATE / LPDWORD returned by GetForceFeedbackState
+static const uint32_t DIGFFS_PAUSED = 0x00000001u;
+static const uint32_t DIGFFS_ACTUATORSON = 0x00000002u;
+static const uint32_t DIGFFS_ACTUATORSOFF = 0x00000004u;
+static const uint32_t DIGFFS_POWERON = 0x00000008u;
 static const uint32_t DIDEVTYPE_MOUSE = 2u;
 static const uint32_t DIDEVTYPE_KEYBOARD = 3u;
 

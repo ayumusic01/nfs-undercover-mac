@@ -150,6 +150,7 @@ enum ComIface : uint16_t {
     IF_D3DVERTEXSHADER9,
     IF_D3DPIXELSHADER9,
     IF_D3DXCONSTANTTABLE,
+    IF_DIEFFECT, // IDirectInputEffect: force-feedback effect created by CreateEffect
     IF_COUNT
 };
 
@@ -221,6 +222,7 @@ enum ComKind : uint16_t {
     K_D3D9VOLUME, // one mip volume, owned by its texture
     K_D3D9SHADER, // a vertex or pixel shader made with CreateVertexShader/CreatePixelShader (bytecode in blob)
     K_D3DXCONSTANTTABLE, // D3DXGetShaderConstantTable's object: the shader's bytecode in blob
+    K_DIEFFECT, // one IDirectInputEffect from CreateEffect
 };
 
 // A DirectInput joystick axis's DIPROP_RANGE, DIPROP_DEADZONE and
@@ -403,6 +405,14 @@ struct ComObj {
     // Test75 (Direct3D 9 GPU path): this resource's mirror record (d3d9.cpp GpuMirror), cached so a draw
     // does not look it up by id for every texture, target and buffer. Cleared when the mirror is erased.
     void *gpu_mirror = nullptr;
+
+    // --- K_DIEFFECT (IDirectInputEffect, force feedback)
+    uint32_t ff_guid0 = 0;          // first DWORD of the effect GUID (0x13541C20..2B)
+    uint32_t ff_gain = 10000;       // DIEFFECT.dwGain, 0..10000
+    uint32_t ff_duration = 0;       // DIEFFECT.dwDuration in microseconds, 0xFFFFFFFF = infinite
+    uint32_t ff_magnitude = 0;      // 0..10000, derived from the type-specific parameters
+    bool ff_playing = false;
+    uint64_t ff_armed_ns = 0;       // last time an infinite effect re-armed its pulse
 };
 
 // One vtable slot.

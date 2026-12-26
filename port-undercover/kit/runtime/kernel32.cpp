@@ -5207,7 +5207,10 @@ static std::string file_fallback(const std::string &name) {
 // Encoding-independent bodies shared by the ANSI and wide import tables.
 // The F10 menu's per-save settings (kit mods/settings.cpp): a file opened under RECOMP_SAVES_DIR/<name>/ makes <name>
 // the save in use. Weak: a build without the mods library has none.
-extern "C" __attribute__((weak)) void mods_settings_save_opened(const char *name);
+// Weak default so stand-alone kit tests (which link recomp_runtime without
+// recomp_mods) resolve it on macOS, where an undefined weak declaration is
+// still a link error. The strong definition in mods/settings.cpp wins in the app.
+extern "C" __attribute__((weak)) void mods_settings_save_opened(const char *name) { (void)name; }
 static void note_save_file(const std::string &host) {
     static const std::string dir = [] {
         const char *d = getenv("RECOMP_SAVES_DIR");

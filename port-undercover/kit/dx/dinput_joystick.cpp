@@ -450,7 +450,9 @@ void joy_write_device_instance(uint32_t at, uint32_t size, bool wide, uint32_t d
 }
 
 uint32_t joy_get_capabilities(ComObj *d, uint32_t out, uint32_t size) {
-    wr32(out + DIDC_OFF_dwFlags, DIDC_ATTACHED);
+    // The pad's motors are reached through DirectInput force feedback: the
+    // game does not import XInputSetState.
+    wr32(out + DIDC_OFF_dwFlags, DIDC_ATTACHED | DIDC_FORCEFEEDBACK);
     wr32(out + DIDC_OFF_dwDevType, joy_devtype(d->di_version));
     if (size >= DIDEVCAPS_DX3_SIZE) {
         wr32(out + DIDC_OFF_dwAxes, JOY_AXES);

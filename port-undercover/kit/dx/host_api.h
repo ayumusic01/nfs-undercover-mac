@@ -342,6 +342,9 @@ void host_pad_rumble(uint16_t low, uint16_t high);
 /* Finite owner pulse, max 5000ms; 0ms cancels only this owner's pulse.
  * Returns 1 accepted, 0 unsupported, -1 capacity/range. Thread-safe. */
 int host_pad_rumble_pulse(uint32_t owner, uint16_t low, uint16_t high, uint32_t ms);
+/* Controller haptics level from the F10 settings (0 off, 1 light, 2 strong).
+ * Weak default: 2. Read by the DirectInput force-feedback shim. */
+int host_pad_haptics_level(void);
 /* How the game mix and movie audio are presented (POP_AUDIO_OUTPUT_* mode and
  * POP_AUDIO_SWAP_* flags from pop_mod_api.h). Returns 1 accepted, 0 when the
  * host has no audio output. Weak default: 0; getter reports 0/0. Thread-safe. */

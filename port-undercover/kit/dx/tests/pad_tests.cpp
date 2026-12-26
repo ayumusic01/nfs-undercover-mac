@@ -469,7 +469,7 @@ static void test_joy_dinput8() {
     gm_zero(caps, SDK_DIDEVCAPS);
     wr32(caps, SDK_DIDEVCAPS);
     CHECK_EQ(call_method(dev, DID_GetCapabilities, {caps}), DI_OK);
-    CHECK_EQ(rd32(caps + 4), 1u); // DIDC_ATTACHED
+    CHECK_EQ(rd32(caps + 4), DIDC_ATTACHED | DIDC_FORCEFEEDBACK);
     CHECK_EQ(rd32(caps + 8), DI8_PAD_DEVTYPE);
     CHECK_EQ(rd32(caps + 12), 6u);
     CHECK_EQ(rd32(caps + 16), 13u);
@@ -581,12 +581,12 @@ static void test_joy_device_state() {
     CHECK_EQ(read_state_axis(dev2, SDK_DIJOYSTATE2, 8), 65535);
     CHECK_EQ(rd8(sc(0x400) + 49), 0x80u);
 
-    // Capabilities: 6 axes, 13 buttons, 1 POV, attached, no force feedback.
+    // Capabilities: 6 axes, 13 buttons, 1 POV, attached, force feedback.
     uint32_t caps = sc(0x200);
     gm_zero(caps, SDK_DIDEVCAPS);
     wr32(caps, SDK_DIDEVCAPS);
     CHECK_EQ(call_method(dev, DID_GetCapabilities, {caps}), DI_OK);
-    CHECK_EQ(rd32(caps + 4), 1u);
+    CHECK_EQ(rd32(caps + 4), DIDC_ATTACHED | DIDC_FORCEFEEDBACK);
     CHECK_EQ(rd32(caps + 8), 0x0404u);
     CHECK_EQ(rd32(caps + 12), 6u);
     CHECK_EQ(rd32(caps + 16), 13u);
@@ -596,7 +596,7 @@ static void test_joy_device_state() {
     wr32(caps, SDK_DIDEVCAPS_DX3);
     wr32(caps + SDK_DIDEVCAPS_DX3, 0xC0FFEEu);
     CHECK_EQ(call_method(dev, DID_GetCapabilities, {caps}), DI_OK);
-    CHECK_EQ(rd32(caps + 4), 1u);
+    CHECK_EQ(rd32(caps + 4), DIDC_ATTACHED | DIDC_FORCEFEEDBACK);
     CHECK_EQ(rd32(caps + 8), 0x0404u);
     CHECK_EQ(rd32(caps + 12), 6u);
     CHECK_EQ(rd32(caps + 16), 13u);

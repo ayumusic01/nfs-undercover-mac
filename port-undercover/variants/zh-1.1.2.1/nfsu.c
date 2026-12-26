@@ -35,6 +35,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dlfcn.h>
 
 POP_MOD_DECLARE_ABI();
 
@@ -60,6 +61,9 @@ POP_MOD_DECLARE_ABI();
 #define HUD_MATRIX_BUILD 0x00743ca0u
 #define MAIN_LOOP_STEP 0x00692cf0u
 #define WORLD_TICKS 0x00cc967cu
+/* 1.1.2.1 input system (the 1.0.0.1 equivalents are 0x00da39a4 / 0x00da3be0) */
+#define PAD_ACTIONS 0x012b46e4u /* TInputSpec* per action, two dwords each */
+#define PAD_COUNT 0x012b4920u   /* number of pad devices */
 
 static const PopModApi *g_api;
 static uint32_t g_hooks[20];
@@ -324,11 +328,110 @@ static void hud_matrix_leave(const PopModApi *api, pop_cpu_v1 *cpu, PopHookInvoc
     hud_apply(api);
 }
 
+/* padlayout - console pad layout and linear triggers (ported from 1.0.0.1).
+ * The PC game's input table has no pad binding for driving actions, and it
+ * reads only the upper half of the Rx/Ry trigger axes; an XInput trigger byte
+ * t becomes (t - 127) * 514, so the upper half counts only t 191..255 and
+ * three quarters of the trigger travel is dead. Rewriting the console bindings
+ * plus recomp_xinput_remap("lt=lt@190:255,rt=rt@190:255") makes RT/LT analog
+ * throttle/brake over the full pull. Specs are {type, pad, code} at
+ * [PAD_ACTIONS + 8*action] + 0x18 + 0x18*pad, primary then secondary.
+ * Type 7 = Ry high half (RT), 4/5 = X low/high half, 2 = button. */
+static const struct PadSpec {
+    uint32_t action, type, code;
+} k_pad_console[] = {
+    {0, 7, 1},  /* GAME_ACTION_GAS: RT (Ry high half) */
+    {1, 7, 0},  /* GAME_ACTION_BRAKE: LT (Rx high half) */
+    {2, 4, 0},  /* STEERLEFT: left stick X low half */
+    {3, 5, 0},  /* STEERRIGHT: X high half */
+    {4, 2, 0},  /* HANDBRAKE: X */
+    {5, 2, 2},  /* GAMEBREAKER (speedbreaker): B */
+    {6, 2, 1},  /* NOS: A */
+    {17, 2, 4}, /* RESET: LB */
+    {18, 2, 5}, /* CAM_ACTION_CHANGE: RB */
+    {19, 2, 3}, /* CAM_ACTION_LOOKBACK: Y */
+};
+static int g_pad_layout_set = -1;
+static uint32_t g_pad_orig[25][2][3]; /* the game's pad 0 specs before ours */
+static int g_pad_orig_saved;
+
+static void pad_layout_pass(const PopModApi *api) {
+    static int64_t at;
+    const int64_t now = now_ns();
+    if (now - at < 1000000000LL)
+        return;
+    at = now;
+    int64_t v = 1;
+    if (api->settings_get)
+        api->settings_get(api, "pad_layout", &v);
+    const int on = v != 0;
+    static int (*remap)(const char *);
+    static int looked;
+    if (!looked) {
+        looked = 1;
+        remap = (int (*)(const char *))dlsym(RTLD_DEFAULT, "recomp_xinput_remap");
+        if (!remap)
+            api->log(api, "core.nfsu: pad layout: this host has no XInput remap (triggers stay as the game reads them)");
+    }
+    if (on != g_pad_layout_set && remap)
+        remap(on ? "lt=lt@190:255,rt=rt@190:255" : "");
+    const uint32_t pads = get_u32(PAD_COUNT);
+    const uint32_t gas = get_u32(PAD_ACTIONS);
+    if (!gas || pads == 0 || pads > 4) {
+        g_pad_layout_set = on;
+        return;
+    }
+    if (!g_pad_orig_saved) {
+        g_pad_orig_saved = 1;
+        for (size_t i = 0; i < sizeof k_pad_console / sizeof k_pad_console[0]; ++i) {
+            const uint32_t sp = get_u32(PAD_ACTIONS + 8 * k_pad_console[i].action);
+            for (int s = 0; s < 2; ++s)
+                for (int w = 0; w < 3; ++w)
+                    g_pad_orig[k_pad_console[i].action][s][w] =
+                        sp > 0x012c0000u && sp < 0x10000000u ? get_u32(sp + 0x18 + 12 * s + 4 * w) : 0;
+        }
+    }
+    int wrote = 0;
+    for (size_t i = 0; i < sizeof k_pad_console / sizeof k_pad_console[0]; ++i) {
+        const struct PadSpec *ps = &k_pad_console[i];
+        const uint32_t sp = get_u32(PAD_ACTIONS + 8 * ps->action);
+        if (sp <= 0x012c0000u || sp >= 0x10000000u)
+            continue;
+        for (uint32_t p = 0; p < pads; ++p) {
+            const uint32_t at_ = sp + 0x18 + 0x18 * p;
+            uint32_t want[2][3];
+            if (on) {
+                want[0][0] = ps->type, want[0][1] = 0, want[0][2] = ps->code;
+                want[1][0] = want[1][1] = want[1][2] = 0;
+            } else {
+                if (g_pad_layout_set != 1) /* off from the start: the game's own, untouched */
+                    continue;
+                memcpy(want, g_pad_orig[ps->action], sizeof want);
+            }
+            for (int s = 0; s < 2; ++s)
+                for (int w = 0; w < 3; ++w)
+                    if (get_u32(at_ + 12 * s + 4 * w) != want[s][w]) {
+                        api->guest_write_u32(api, at_ + 12 * s + 4 * w, want[s][w]);
+                        ++wrote;
+                    }
+        }
+    }
+    if (wrote || on != g_pad_layout_set) {
+        char l[140];
+        snprintf(l, sizeof l, "core.nfsu: pad layout: %s (%d values written, %u pad%s)",
+                 on ? "console (RT gas, LT brake, A nitro, B speedbreaker, X handbrake)" : "the game's own",
+                 wrote, pads, pads == 1 ? "" : "s");
+        api->log(api, l);
+    }
+    g_pad_layout_set = on;
+}
+
 static void hud_pass(const PopModApi *api, pop_cpu_v1 *cpu, PopHookInvocation *inv, void *user) {
     (void)cpu;
     (void)inv;
     (void)user;
     hud_apply(api);
+    pad_layout_pass(api);
 }
 
 static void install_hook(uint32_t at, PopHookFn fn, int32_t mode, void *user) {

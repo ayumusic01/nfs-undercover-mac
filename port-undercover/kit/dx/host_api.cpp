@@ -125,6 +125,7 @@ HOST_DEFAULT void host_pad_rumble(uint16_t, uint16_t) {}
 HOST_DEFAULT int host_pad_rumble_pulse(uint32_t, uint16_t, uint16_t, uint32_t) {
     return 0;
 }
+HOST_DEFAULT int host_pad_haptics_level(void) { return 2; }
 HOST_DEFAULT int host_audio_set_output(uint32_t, uint32_t) {
     return 0;
 }

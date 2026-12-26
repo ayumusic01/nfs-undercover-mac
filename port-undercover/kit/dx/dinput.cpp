@@ -685,14 +685,445 @@ void Device_GetDeviceInfo(X86 *c) {
 DX_STUB(Device_RunControlPanel, DIERR_UNSUPPORTED)
 DX_STUB(Device_Initialize, DI_OK)
 
-// --- IDirectInputDevice2A additions (force feedback and polling)
-DX_STUB(Device_CreateEffect, DIERR_UNSUPPORTED)
-DX_STUB(Device_EnumEffects, DI_OK)
-DX_STUB(Device_GetEffectInfo, DIERR_UNSUPPORTED)
-DX_STUB(Device_GetForceFeedbackState, DIERR_UNSUPPORTED)
-DX_STUB(Device_SendForceFeedbackCommand, DIERR_UNSUPPORTED)
+// --- IDirectInputDevice2A additions: force feedback --------------------------
+// NFS Undercover's only route to an Xbox pad's rumble motors is DirectInput
+// force feedback: its import table has XInputGetState / GetCapabilities / Enable
+// but not XInputSetState. During play it creates a Damper effect every frame
+// (steering resistance) and Sine / Square effects on collisions. Translating
+// those effects here and feeding host_pad_rumble_pulse is what makes collisions
+// shake the pad.
+//
+// Condition effects (Damper, Spring, Inertia, Friction) model a steering wheel's
+// resistance, not a vibration motor, so they are accepted and tracked but do not
+// drive the pad's rumble. Periodic and constant-force effects do.
+enum {
+    FF_TAIL_1 = 0x11D08E33u, // 8E33-11D0 (little-endian bytes 33 8e d0 11)
+    FF_TAIL_2 = 0xA000D09Au, // 9AD0-00A0
+    FF_TAIL_3 = 0x356EA0C9u, // C9A06E35
+    FF_CLS_NONE = 0,         // condition effects: no vibration
+    FF_CLS_PERIODIC = 1,     // Square, Sine, Triangle, SawtoothUp/Down
+    FF_CLS_CONSTANT = 2,     // ConstantForce, RampForce
+    FF_CLS_COUNT = 3,
+};
+static const uint32_t FF_OWNER[FF_CLS_COUNT] = {0, 0x44494631u, 0x44494632u};
+static uint32_t g_ff_active[FF_CLS_COUNT];
+static bool g_ff_actuators_on = true;
+static bool g_ff_paused = false;
+
+// DIEFFECT (56 bytes, DirectX 8)
+enum {
+    DIEFF_OFF_dwSize = 0x00,
+    DIEFF_OFF_dwDuration = 0x08,
+    DIEFF_OFF_dwGain = 0x10,
+    DIEFF_OFF_cbTypeSpecificParams = 0x2c,
+    DIEFF_OFF_lpvTypeSpecificParams = 0x30,
+};
+static const uint32_t DIEFF_DURATION_INFINITE = 0xffffffffu;
+// DIEP_* flags for SetParameters
+static const uint32_t DIEP_ALLPARAMS = 0x03ffu;
+static const uint32_t DIEP_DURATION = 0x0001u;
+static const uint32_t DIEP_GAIN = 0x0004u;
+static const uint32_t DIEP_TYPESPECIFICPARAMS = 0x0100u;
+
+static uint32_t ff_class(uint32_t guid0) {
+    switch (guid0) {
+    case DIEFT_CONSTANTFORCE:
+    case DIEFT_RAMPFORCE:
+        return FF_CLS_CONSTANT;
+    case DIEFT_SQUARE:
+    case DIEFT_SINE:
+    case DIEFT_TRIANGLE:
+    case DIEFT_SAWTOOTHUP:
+    case DIEFT_SAWTOOTHDOWN:
+        return FF_CLS_PERIODIC;
+    default:
+        return FF_CLS_NONE;
+    }
+}
+
+static bool ff_is_standard_guid(uint32_t guid) {
+    if (!gm_valid(guid, 16))
+        return false;
+    const uint32_t g0 = rd32(guid);
+    return g0 >= DIEFT_CONSTANTFORCE && g0 <= DIEFT_CUSTOMFORCE &&
+           rd32(guid + 4) == FF_TAIL_1 && rd32(guid + 8) == FF_TAIL_2 &&
+           rd32(guid + 12) == FF_TAIL_3;
+}
+
+static void ff_write_standard_guid(uint32_t out, uint32_t g0) {
+    wr32(out, g0);
+    wr32(out + 4, FF_TAIL_1);
+    wr32(out + 8, FF_TAIL_2);
+    wr32(out + 12, FF_TAIL_3);
+}
+
+static void ff_stop_class(uint32_t cls) {
+    if (cls == FF_CLS_NONE || cls >= FF_CLS_COUNT || !g_ff_active[cls])
+        return;
+    if (!--g_ff_active[cls])
+        host_pad_rumble_pulse(FF_OWNER[cls], 0, 0, 0);
+}
+
+static void ff_stop_all(void) {
+    for (uint32_t cls = 1; cls < FF_CLS_COUNT; ++cls) {
+        g_ff_active[cls] = 0;
+        host_pad_rumble_pulse(FF_OWNER[cls], 0, 0, 0);
+    }
+}
+
+static void ff_parse_params(ComObj *e, uint32_t eff, uint32_t flags) {
+    if (!gm_valid(eff, 4))
+        return;
+    const uint32_t sz = rd32(eff);
+    if (sz < 0x34 || !gm_valid(eff, sz < 0x80 ? sz : 0x80))
+        return;
+    const bool all = !(flags & DIEP_ALLPARAMS);
+    if (all || (flags & DIEP_DURATION))
+        e->ff_duration = rd32(eff + DIEFF_OFF_dwDuration);
+    if (all || (flags & DIEP_GAIN))
+        e->ff_gain = rd32(eff + DIEFF_OFF_dwGain);
+    if (all || (flags & DIEP_TYPESPECIFICPARAMS)) {
+        const uint32_t p = rd32(eff + DIEFF_OFF_lpvTypeSpecificParams);
+        uint32_t mag = 0;
+        if (p && gm_valid(p, 8)) {
+            switch (e->ff_guid0) {
+            case DIEFT_CONSTANTFORCE: {
+                const int32_t v = (int32_t)rd32(p);
+                mag = (uint32_t)(v < 0 ? -v : v);
+                break;
+            }
+            case DIEFT_RAMPFORCE: {
+                const int32_t a = (int32_t)rd32(p), b = (int32_t)rd32(p + 4);
+                const int32_t x = a < 0 ? -a : a, y = b < 0 ? -b : b;
+                mag = (uint32_t)(x > y ? x : y);
+                break;
+            }
+            case DIEFT_SQUARE:
+            case DIEFT_SINE:
+            case DIEFT_TRIANGLE:
+            case DIEFT_SAWTOOTHUP:
+            case DIEFT_SAWTOOTHDOWN:
+                mag = rd32(p); // DIPERIODIC.dwMagnitude, 0..10000
+                break;
+            default:
+                break; // condition effects have a DICONDITION array, no motor amplitude
+            }
+        }
+        e->ff_magnitude = mag > 10000u ? 10000u : mag;
+    }
+}
+
+static void ff_emit(const ComObj *e) {
+    const uint32_t cls = ff_class(e->ff_guid0);
+    if (cls == FF_CLS_NONE || !g_ff_actuators_on || g_ff_paused)
+        return;
+    uint32_t m = (uint32_t)((uint64_t)e->ff_magnitude * e->ff_gain / 10000u);
+    if (m > 10000u)
+        m = 10000u;
+    uint32_t ms = (e->ff_duration == DIEFF_DURATION_INFINITE || !e->ff_duration)
+                      ? 1500u
+                      : (e->ff_duration + 999u) / 1000u;
+    if (ms < 50u)
+        ms = 50u;
+    if (ms > 5000u)
+        ms = 5000u;
+    const int level = host_pad_haptics_level(); // F10: pad_haptics 0 off, 1 light, 2 strong
+    uint16_t low = 0, high = 0;
+    if (level > 0 && m >= 150u) {
+        const uint32_t scale = level >= 2 ? 6u : 3u;
+        low = (uint16_t)(m * scale);        // strong: 10000 -> 60000 of 65535
+        high = (uint16_t)(m * scale * 5u / 6u); // high-frequency motor slightly softer
+    }
+    static const bool ff_log = recomp_env("DINPUT_FF_LOG") != nullptr;
+    if (ff_log)
+        std::fprintf(stderr, "[dinput-ff] pulse guid=%08x gain=%u mag=%u dur=%u level=%d -> low=%u high=%u ms=%u\n",
+                     e->ff_guid0, e->ff_gain, e->ff_magnitude, e->ff_duration, level, low, high, ms);
+    host_pad_rumble_pulse(FF_OWNER[cls], low, high, ms);
+}
+
+static void Device_CreateEffect(X86 *c) {
+    ComObj *d = this_device(c);
+    const uint32_t guid = arg(c, 1), eff = arg(c, 2), out = arg(c, 3);
+    if (!out || !gm_valid(out, 4)) {
+        com_ret(c, DIERR_INVALIDPARAM);
+        return;
+    }
+    wr32(out, 0);
+    if (!d || !is_joystick(d) || !ff_is_standard_guid(guid) || !gm_valid(eff, 4)) {
+        com_ret(c, DIERR_INVALIDPARAM);
+        return;
+    }
+    ComObj *e = com_new(K_DIEFFECT);
+    e->ff_guid0 = rd32(guid);
+    ff_parse_params(e, eff, 0);
+    // NFS Undercover never calls Start(): it enables the actuators, creates
+    // three effects, and drives them with SetParameters. Treat a created
+    // periodic/constant effect as live so those updates reach the motors.
+    const uint32_t cls = ff_class(e->ff_guid0);
+    if (cls != FF_CLS_NONE) {
+        e->ff_playing = true;
+        e->ff_armed_ns = os_monotonic_ns();
+        if (g_ff_active[cls] < 8)
+            ++g_ff_active[cls];
+        ff_emit(e);
+    }
+    static const bool ff_log = recomp_env("DINPUT_FF_LOG") != nullptr;
+    if (ff_log)
+        std::fprintf(stderr, "[dinput-ff] CreateEffect guid=%08x gain=%u dur=%u mag=%u\n",
+                     e->ff_guid0, e->ff_gain, e->ff_duration, e->ff_magnitude);
+    const uint32_t view = com_view(e, IF_DIEFFECT);
+    if (!view) {
+        com_release(e);
+        com_ret(c, E_OUTOFMEMORY);
+        return;
+    }
+    com_out_ptr(out, view);
+    com_ret(c, DI_OK);
+}
+
+static void Device_EnumEffects(X86 *c) {
+    ComObj *d = this_device(c);
+    const uint32_t cb = arg(c, 1), ref = arg(c, 2), type = arg(c, 3);
+    if (!d || !is_joystick(d) || !cb) {
+        com_ret(c, DIERR_INVALIDPARAM);
+        return;
+    }
+    static const char *kNames[] = {"Constant Force", "Ramp Force", "Square", "Sine", "Triangle",
+                                   "Sawtooth Up", "Sawtooth Down", "Spring", "Damper", "Inertia",
+                                   "Friction", "Custom Force"};
+    const uint32_t info = scratch(552); // DIEFFECTINFOW, the larger of the two layouts
+    if (!info) {
+        com_ret(c, E_OUTOFMEMORY);
+        return;
+    }
+    for (uint32_t g = DIEFT_CONSTANTFORCE; g <= DIEFT_CUSTOMFORCE; ++g) {
+        if (type && type != g)
+            continue;
+        gm_zero(info, 552);
+        wr32(info, d->di_wide ? 552u : 292u);
+        wr32(info + 4, g);
+        wr32(info + 12, 0x1fu); // DIEP_* static/dynamic params
+        wr32(info + 16, 0x1fu);
+        if (d->di_wide)
+            di_put_wide(info + 20, kNames[g - DIEFT_CONSTANTFORCE], 260);
+        else
+            gm_put_str(info + 20, kNames[g - DIEFT_CONSTANTFORCE], 260);
+        if (guest_call(c, cb, info, ref) != 1u) // DIENUMRET_OK
+            break;
+    }
+    com_ret(c, DI_OK);
+}
+
+static void Device_GetEffectInfo(X86 *c) {
+    ComObj *d = this_device(c);
+    const uint32_t guid = arg(c, 1), out = arg(c, 2);
+    if (!d || !is_joystick(d) || !ff_is_standard_guid(guid) || !gm_valid(out, 4)) {
+        com_ret(c, DIERR_INVALIDPARAM);
+        return;
+    }
+    const uint32_t sz = rd32(out);
+    const uint32_t wide_len = d->di_wide ? 552u : 292u;
+    if (sz < 8 || sz > wide_len || !gm_valid(out, sz)) {
+        com_ret(c, DIERR_INVALIDPARAM);
+        return;
+    }
+    gm_zero(out + 4, sz - 4);
+    memcpy(gm_ptr(out + 4), gm_ptr(guid), 16);
+    if (sz >= 32) {
+        wr32(out + 28, 0x1fu);
+        wr32(out + 32, 0x1fu);
+    }
+    com_ret(c, DI_OK);
+}
+
+static void Device_GetForceFeedbackState(X86 *c) {
+    const uint32_t out = arg(c, 1);
+    if (!this_device(c) || !gm_valid(out, 4)) {
+        com_ret(c, DIERR_INVALIDPARAM);
+        return;
+    }
+    uint32_t st = g_ff_paused ? DIGFFS_PAUSED : 0u;
+    st |= g_ff_actuators_on ? (DIGFFS_ACTUATORSON | DIGFFS_POWERON) : DIGFFS_ACTUATORSOFF;
+    // DirectInput 8 takes LPDIDEVICESTATE (dwSize, dwState, dwLoad); the older
+    // IDirectInputDevice2 takes LPDWORD. Both begin with dwState when size=12.
+    if (rd32(out) == 12 && gm_valid(out, 12)) {
+        wr32(out + 4, st);
+        wr32(out + 8, 0);
+    } else {
+        wr32(out, st);
+    }
+    com_ret(c, DI_OK);
+}
+
+static void Device_SendForceFeedbackCommand(X86 *c) {
+    if (!this_device(c)) {
+        com_ret(c, DIERR_INVALIDPARAM);
+        return;
+    }
+    const uint32_t state = arg(c, 1);
+    static const bool ff_log = recomp_env("DINPUT_FF_LOG") != nullptr;
+    if (ff_log)
+        std::fprintf(stderr, "[dinput-ff] SendForceFeedbackCommand state=%u\n", state);
+    if (state == DISFFC_RESET || state == DISFFC_STOPALL) {
+        ff_stop_all();
+        if (state == DISFFC_RESET)
+            g_ff_actuators_on = false;
+        g_ff_paused = false;
+    } else if (state == DISFFC_PAUSE) {
+        g_ff_paused = true;
+        ff_stop_all();
+    } else if (state == DISFFC_CONTINUE) {
+        g_ff_paused = false;
+    } else if (state == DISFFC_SETACTUATORSOFF) {
+        g_ff_actuators_on = false;
+        ff_stop_all();
+    } else if (state == DISFFC_SETACTUATORSON) {
+        g_ff_actuators_on = true;
+    } else {
+        com_ret(c, DIERR_INVALIDPARAM);
+        return;
+    }
+    com_ret(c, DI_OK);
+}
+
 DX_STUB(Device_EnumCreatedEffectObjects, DI_OK)
 DX_STUB(Device_Escape, DIERR_UNSUPPORTED)
+
+// --- IDirectInputEffect (K_DIEFFECT) ----------------------------------------
+static ComObj *this_effect(X86 *c) {
+    ComObj *o = com_this_arg(c, IF_DIEFFECT);
+    return (o && o->kind == K_DIEFFECT) ? o : nullptr;
+}
+static void ff_log_call(const char *name, const ComObj *e, uint32_t a1 = 0, uint32_t a2 = 0) {
+    static const bool on = recomp_env("DINPUT_FF_LOG") != nullptr;
+    if (on)
+        std::fprintf(stderr, "[dinput-ff] %s obj=%u guid=%08x a1=%08x a2=%08x\n",
+                     name, e ? e->id : 0u, e ? e->ff_guid0 : 0u, a1, a2);
+}
+static void Effect_Initialize(X86 *c) {
+    ff_log_call("Initialize", this_effect(c));
+    com_ret(c, DI_OK); // created ready to play
+}
+static void Effect_GetEffectGuid(X86 *c) {
+    ComObj *e = this_effect(c);
+    const uint32_t out = arg(c, 1);
+    ff_log_call("GetEffectGuid", e, out);
+    if (!e || !gm_valid(out, 16)) {
+        com_ret(c, DIERR_INVALIDPARAM);
+        return;
+    }
+    ff_write_standard_guid(out, e->ff_guid0);
+    com_ret(c, DI_OK);
+}
+static void Effect_GetParameters(X86 *c) {
+    ComObj *e = this_effect(c);
+    const uint32_t out = arg(c, 1);
+    if (!e || !gm_valid(out, 4)) {
+        com_ret(c, DIERR_INVALIDPARAM);
+        return;
+    }
+    const uint32_t sz = rd32(out);
+    if (sz < 0x34 || sz > 0x80 || !gm_valid(out, sz)) {
+        com_ret(c, DIERR_INVALIDPARAM);
+        return;
+    }
+    gm_zero(out + 4, sz - 4);
+    wr32(out + DIEFF_OFF_dwDuration, e->ff_duration);
+    wr32(out + DIEFF_OFF_dwGain, e->ff_gain);
+    com_ret(c, DI_OK);
+}
+static void Effect_SetParameters(X86 *c) {
+    ComObj *e = this_effect(c);
+    const uint32_t eff = arg(c, 1), flags = arg(c, 2);
+    ff_log_call("SetParameters", e, eff, flags);
+    if (!e || !gm_valid(eff, 4)) {
+        com_ret(c, DIERR_INVALIDPARAM);
+        return;
+    }
+    ff_parse_params(e, eff, flags);
+    if (e->ff_playing || ff_class(e->ff_guid0) != FF_CLS_NONE) {
+        const uint32_t cls = ff_class(e->ff_guid0);
+        if (!e->ff_playing && cls != FF_CLS_NONE && g_ff_active[cls] < 8)
+            ++g_ff_active[cls];
+        e->ff_playing = true;
+        e->ff_armed_ns = os_monotonic_ns();
+        ff_emit(e);
+    }
+    static const bool ff_log = recomp_env("DINPUT_FF_LOG") != nullptr;
+    if (ff_log && ff_class(e->ff_guid0) != FF_CLS_NONE)
+        std::fprintf(stderr, "[dinput-ff]   params gain=%u dur=%u mag=%u\n", e->ff_gain,
+                     e->ff_duration, e->ff_magnitude);
+    com_ret(c, DI_OK);
+}
+static void Effect_Start(X86 *c) {
+    ComObj *e = this_effect(c);
+    ff_log_call("Start", e, arg(c, 1), arg(c, 2));
+    if (!e) {
+        com_ret(c, DIERR_INVALIDPARAM);
+        return;
+    }
+    const uint32_t cls = ff_class(e->ff_guid0);
+    if (!e->ff_playing && cls != FF_CLS_NONE && g_ff_active[cls] < 8)
+        ++g_ff_active[cls];
+    e->ff_playing = true;
+    e->ff_armed_ns = os_monotonic_ns();
+    ff_emit(e);
+    com_ret(c, DI_OK);
+}
+static void Effect_Stop(X86 *c) {
+    ComObj *e = this_effect(c);
+    ff_log_call("Stop", e);
+    if (!e) {
+        com_ret(c, DIERR_INVALIDPARAM);
+        return;
+    }
+    if (e->ff_playing) {
+        e->ff_playing = false;
+        ff_stop_class(ff_class(e->ff_guid0));
+    }
+    com_ret(c, DI_OK);
+}
+static void Effect_GetEffectStatus(X86 *c) {
+    ComObj *e = this_effect(c);
+    const uint32_t out = arg(c, 1);
+    ff_log_call("GetEffectStatus", e, out);
+    if (!e || !gm_valid(out, 4)) {
+        com_ret(c, DIERR_INVALIDPARAM);
+        return;
+    }
+    wr32(out, e->ff_playing ? 1u : 0u); // DIEGES_PLAYING
+    com_ret(c, DI_OK);
+}
+static void Effect_Download(X86 *c) {
+    ff_log_call("Download", this_effect(c));
+    com_ret(c, DI_OK);
+}
+static void Effect_Unload(X86 *c) {
+    ff_log_call("Unload", this_effect(c));
+    com_ret(c, DI_OK);
+}
+DX_STUB(Effect_Escape, DIERR_UNSUPPORTED)
+
+static const ComMethod g_dieffect[] = {
+    {"QueryInterface", 3, com_QueryInterface},
+    {"AddRef", 1, com_AddRef},
+    {"Release", 1, com_Release},
+    {"Initialize", 4, Effect_Initialize},
+    {"GetEffectGuid", 2, Effect_GetEffectGuid},
+    {"GetParameters", 3, Effect_GetParameters},
+    {"SetParameters", 3, Effect_SetParameters},
+    {"Start", 3, Effect_Start},
+    {"Stop", 1, Effect_Stop},
+    {"GetEffectStatus", 2, Effect_GetEffectStatus},
+    {"Download", 1, Effect_Download},
+    {"Unload", 1, Effect_Unload},
+    {"Escape", 2, Effect_Escape},
+};
+
+static void effect_destroyed(ComObj *e) {
+    if (e->ff_playing)
+        ff_stop_class(ff_class(e->ff_guid0));
+}
 
 void Device_Poll(X86 *c) {
     ComObj *d = this_device(c);
@@ -1153,8 +1584,15 @@ void dinput_register() {
     com_define(IF_DINPUT8, "DINPUT8.dll", "IDirectInput8A", g_dinput8, std::size(g_dinput8));
     com_define(IF_DINPUTDEVICE8, "DINPUT8.dll", "IDirectInputDevice8A", g_didevice8,
                std::size(g_didevice8));
+    com_define(IF_DIEFFECT, "DINPUT.dll", "IDirectInputEffect", g_dieffect, std::size(g_dieffect));
     com_bind(IF_DINPUT8, K_DINPUT);
     com_bind(IF_DINPUTDEVICE8, K_DIDEVICE);
+    com_bind(IF_DIEFFECT, K_DIEFFECT);
+    com_set_destructor(K_DIEFFECT, effect_destroyed);
+    // {E7E1F7C0-88F2-11D0-9A8F-00A0C90F61F6}
+    static const uint8_t iid_effect[16] =
+        IID_BYTES(0xE7E1F7C0, 0x88F2, 0x11D0, 0x9A, 0x8F, 0x00, 0xA0, 0xC9, 0x0F, 0x61, 0xF6);
+    com_register_iid(IF_DIEFFECT, iid_effect);
     // {BF798030-483A-4DA2-AA99-5D64ED369700}, {54D41080-DC15-4833-A41B-748F73A38179}
     static const uint8_t iid8[16] =
         IID_BYTES(0xBF798030, 0x483A, 0x4DA2, 0xAA, 0x99, 0x5D, 0x64, 0xED, 0x36, 0x97, 0x00);

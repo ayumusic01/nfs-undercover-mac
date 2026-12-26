@@ -173,6 +173,8 @@ bool mods_settings_load(const char *path);
 bool mods_settings_save(void);
 void mods_settings_reset(void);
 PopModStatus mods_settings_get(uint32_t owner, const char *key, int64_t *out);
+/* First setting with `key` regardless of owner, or numeric_limits<int64_t>::min() when absent. */
+int64_t mods_settings_find_any(const char *key);
 PopModStatus mods_settings_set(uint32_t owner, const char *key, int64_t v);
 void mods_settings_remove_all(uint32_t owner);
 // One transaction per mod init: restore puts back both the declarations and

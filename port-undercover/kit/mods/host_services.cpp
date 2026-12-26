@@ -245,6 +245,13 @@ PopModStatus mods_menu_activate(uint32_t i) {
     return POP_OK;
 }
 
+// The DirectInput force-feedback shim asks the settings page how strong the
+// controller's crash haptics should be (0 off, 1 light, 2 strong).
+extern "C" int host_pad_haptics_level(void) {
+    const int64_t v = mods_settings_find_any("pad_haptics");
+    return v < 0 || v > 2 ? 2 : (int)v;
+}
+
 void mods_host_services_remove_all(uint32_t owner) {
     host_pad_rumble_pulse(owner, 0, 0, 0);
     for (auto it = anchor_owners.begin(); it != anchor_owners.end();) {

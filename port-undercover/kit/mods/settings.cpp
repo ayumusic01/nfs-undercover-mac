@@ -12,6 +12,7 @@
 #include "display_settings.h"
 
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <stdio.h>
 #include <stdlib.h>
@@ -425,6 +426,15 @@ PopModStatus mods_settings_get(uint32_t owner, const char *key, int64_t *out) {
         return POP_E_NOTFOUND;
     *out = e->value;
     return POP_OK;
+}
+
+int64_t mods_settings_find_any(const char *key) {
+    if (!key)
+        return std::numeric_limits<int64_t>::min();
+    for (const Entry &e : entries())
+        if (e.key == key)
+            return e.value;
+    return std::numeric_limits<int64_t>::min();
 }
 
 PopModStatus mods_settings_set(uint32_t owner, const char *key, int64_t v) {
