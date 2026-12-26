@@ -610,7 +610,7 @@ static void test_joy_device_state() {
     wr32(info, 580);
     CHECK_EQ(call_method(dev, DID_GetDeviceInfo, {info}), DI_OK);
     CHECK_EQ(rd32(info + 36), 0x0404u);
-    CHECK_EQ(rd8(info + 300), (uint32_t)'R');
+    CHECK_EQ(rd8(info + 300), (uint32_t)'C'); // "Controller"
 }
 
 static uint32_t g_obj_calls = 0;
@@ -1013,6 +1013,43 @@ static void test_xinput() {
     CHECK_EQ(tramp("xinput9_1_0.dll", "XInputGetKeystroke"), 0u);
 }
 
+extern "C" int recomp_xinput_remap(const char *spec);
+
+// The console core mod enables "lt=lt@190:255,rt=rt@190:255" so both triggers
+// drive the game's upper-half Rx/Ry axes linearly: the game converts a trigger
+// byte t to (t - 127) * 514 and reads only the high half, so a raw 0..255 byte
+// would otherwise leave the first three quarters of the pull dead.
+static void test_xinput_trigger_linearity() {
+    cpu_reset();
+    pad_reset();
+    xinput_reset_for_test();
+    g_pad_mode = 2;
+    g_pad_apis = 3;
+    uint32_t get_state = tramp("xinput1_3.dll", "XInputGetState");
+    uint32_t st = sc(0x400);
+
+    CHECK_EQ(recomp_xinput_remap("lt=lt@190:255,rt=rt@190:255"), 2);
+    const int levels[] = {0, 32, 64, 128, 192, 224, 255};
+    for (int level : levels) {
+        g_pad.l2 = (uint8_t)level;
+        g_pad.r2 = (uint8_t)level;
+        CHECK_EQ(call_shim(get_state, {0, st}), XI_ERROR_SUCCESS);
+        const uint32_t lt = rd8(st + 6); // XINPUT_STATE.Gamepad.bLeftTrigger
+        const uint32_t rt = rd8(st + 7); // bRightTrigger
+        CHECK_EQ(lt, rt);
+        const uint32_t want = (uint32_t)(190 + (level * 65 + 127) / 255);
+        CHECK_EQ(lt, want);
+        // Game action value: high half of (t - 127) * 514 relative to 32767.5.
+        double v = ((int)lt - 127) * 514.0;
+        if (v > 65535.0)
+            v = 65535.0;
+        const double action = v > 32767.5 ? (v - 32767.5) / 32767.5 : 0.0;
+        const double want_action = level / 255.0;
+        CHECK(action <= want_action + 0.02 && action >= want_action - 0.03);
+    }
+    CHECK_EQ(recomp_xinput_remap(""), 0);
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     mem_init();
@@ -1038,6 +1075,7 @@ int main() {
         {"joystick buffered data", test_joy_device_data},
         {"joystick custom format", test_joy_custom_format},
         {"xinput", test_xinput},
+        {"xinput linear triggers", test_xinput_trigger_linearity},
     };
     for (const auto &t : tests) {
         int before = g_failures;
