@@ -23,7 +23,7 @@ Two unprotected PC `nfs.exe` builds are supported; the setup identifies them by 
 | Variant | SHA-256 | Notes |
 |---|---|---|
 | English 1.0.0.1 (Steam, Dec 2008, 10.5 MB, `en-1.0.0.1`) | `d1ecded04cbba387c99299d2159b29b5c04b1d095293013caa4b404a43c7d2e9` | English text and speech |
-| Chinese 1.1.2.1 (May 2009, 15.9 MB, `zh-1.1.2.1`) | `2dedfe5769b0b943a79b4ec47e885f050e5672459b4b9d99221e70345ac4933f` | Chinese text (`Chinese_*_*.bin`, `0x39001` histogram chunk), English cop speech; defaults to 简体中文 |
+| Chinese 1.1.2.1 (May 2009, 15.9 MB, `zh-1.1.2.1`) | `2dedfe5769b0b943a79b4ec47e885f050e5672459b4b9d99221e70345ac4933f` | Chinese text (`Chinese_*_*.bin`, `0x39001` histogram chunk), English cop speech; defaults to 繁體中文 |
 
 The 46.6 MB SecuROM-wrapped retail exe and other repacks can't be translated. Each build's Ghidra listing is
 checked against the exact SHA-256 in `inputs.json`, so switching between English and Chinese never reuses stale

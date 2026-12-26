@@ -6,8 +6,8 @@ and ROOT/mods/core/nfsu/nfsu.c. Two unprotected PC installs of Need for Speed:
 Undercover are supported; both are identified by the SHA-256 of nfs.exe:
 
   en-1.0.0.1  the English 1.0.0.1 release the port was developed on (ships
-              official Chinese_Simp_*/Chinese_Trad_* language files and the
-              "Chinese (Simplified)" option in nfs.exe's language table)
+              official Chinese_Simp_*/Chinese_Trad_* language files; core.nfsu
+              installs the Traditional Chinese entry into its localizer)
   zh-1.1.2.1  the Chinese 1.1.2.1 release (1.1.2.1 code with Chinese
               localization: registry Language = "Chinese (Simplified)" or
               "Chinese (Traditional)" selects LANGUAGES\\Chinese_*_*.bin and
@@ -31,16 +31,20 @@ VARIANTS = {
     "d1ecded04cbba387c99299d2159b29b5c04b1d095293013caa4b404a43c7d2e9": {
         "id": "en-1.0.0.1",
         "label": "English 1.0.0.1",
-        # The official 1.0.0.1 install ships Chinese_Simp_*/Chinese_Trad_* language
-        # files and nfs.exe itself lists "Chinese (Simplified)" in its language table.
-        # Select Simplified Chinese by default; use --language none for English.
-        "language": "Chinese (Simplified)",
+        # The official 1.0.0.1 install ships Chinese_Trad_* language files and
+        # nfs.exe's language option list contains "Chinese (Traditional)"; core.nfsu
+        # installs id 12 into the runtime localizer table to activate it.
+        # Select Traditional Chinese by default; use --language none for English.
+        "language": "Chinese (Traditional)",
         "menu_pause_at": "6ae4c0", # FUN_006ae4c0, the main-loop step
     },
     "2dedfe5769b0b943a79b4ec47e885f050e5672459b4b9d99221e70345ac4933f": {
         "id": "zh-1.1.2.1",
-        "label": "Chinese 1.1.2.1 (简体/繁体)",
-        "language": "Chinese (Simplified)",
+        "label": "Chinese 1.1.2.1 (繁体/简体)",
+        # The 1.1.2.1 Chinese release ships both Chinese_Trad_* and Chinese_Simp_*;
+        # Traditional Chinese is the official release's default and carries the full
+        # CJK glyph set in GLOBAL_APT_FONT_*.BUN.
+        "language": "Chinese (Traditional)",
         "menu_pause_at": "692cf0", # FUN_00692cf0, the 1.1.2.1 main-loop step
     },
 }

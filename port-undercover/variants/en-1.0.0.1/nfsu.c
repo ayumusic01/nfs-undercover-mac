@@ -46,6 +46,38 @@ static const PopModApi *g_api;
 static uint32_t g_hooks[4];
 static unsigned long g_yields, g_extra_missing;
 
+/* Traditional Chinese in the 1.0.0.1 localizer.
+ * The install ships official LANGUAGES\Chinese_Trad_*.bin and nfs.exe's registry name table at 0x00d4b550
+ * maps "Chinese (Traditional)" to language id 12 (FUN_00759590 -> DAT_00d4b54c -> FUN_00757b00). Its
+ * runtime language table at 0x00d2d7d0, however, has only 16 entries (FUN_00550bd0 stops at 0x00d2d910)
+ * and omits ids 12 and 13: FUN_00550bd0(12) returns NULL, so the localizer never registers a language bank
+ * (DAT_00d2d950 stays -1), file names become LANGUAGES\UNKNOWN_*.BIN and every string lookup falls back to
+ * English or "!!". Slot 14 (id 19, NORWEGIAN) cannot be selected from the registry table at all; giving it
+ * id 12 with the "CHINESE_TRAD" prefix lets the game load the official Traditional Chinese files through
+ * its own localizer, string hash table and 0x39001 CJK character histogram. */
+#define LANG_TABLE 0x00d2d7d0u
+#define LANG_SLOT_ADDR (LANG_TABLE + 14u * 20u) /* 0x00d2d8e8, previously NORWEGIAN */
+#define LANG_STR_SLACK 0x00d4b640u              /* unused .data after the registry language table */
+#define LANG_LOCALE 0x00d2d790u                 /* decimal '.', thousands ',', grouping 3 (as Japanese) */
+
+static void chinese_lang_install(const PopModApi *api) {
+    static const char name[] = "CHINESE_TRAD";
+    static const char code[] = "ZH";
+    void *p = NULL;
+    if (api->guest_ptr(api, LANG_SLOT_ADDR, 20, &p) != POP_OK || !p)
+        return;
+    for (unsigned i = 0; i < sizeof name; ++i)
+        api->guest_write_u8(api, LANG_STR_SLACK + i, (uint8_t)name[i]);
+    for (unsigned i = 0; i < sizeof code; ++i)
+        api->guest_write_u8(api, LANG_STR_SLACK + 16 + i, (uint8_t)code[i]);
+    api->guest_write_u32(api, LANG_SLOT_ADDR + 0, 12u);
+    api->guest_write_u32(api, LANG_SLOT_ADDR + 4, 0u);
+    api->guest_write_u32(api, LANG_SLOT_ADDR + 8, LANG_STR_SLACK);
+    api->guest_write_u32(api, LANG_SLOT_ADDR + 12, LANG_STR_SLACK + 16);
+    api->guest_write_u32(api, LANG_SLOT_ADDR + 16, LANG_LOCALE);
+    api->log(api, "core.nfsu: Traditional Chinese language installed (id 12 -> CHINESE_TRAD_*.BIN)");
+}
+
 static uint32_t get_u32(uint32_t addr) {
     uint32_t v = 0;
     g_api->guest_read_u32(g_api, addr, &v);
@@ -2261,6 +2293,7 @@ static void pc_trace_readable(const PopModApi *api, pop_cpu_v1 *cpu, PopHookInvo
 
 PopModStatus pop_mod_init(const PopModApi *api) {
     g_api = api;
+    chinese_lang_install(api);
 #if NFSU_GAME_ASSET_MODS
     if (getenv("NFSU_PC_TRACE")) {
         static uint32_t th[2];

@@ -5224,10 +5224,10 @@ static void note_save_file(const std::string &host) {
     mods_settings_save_opened(host.substr(dir.size(), slash - dir.size()).c_str());
 }
 // English 1.0.0.1 ships Chinese_Simp_*/Chinese_Trad_* language files and accepts
-// "Chinese (Simplified)" in its registry string table, but its runtime language
-// table (0x00d2d7d0) can fail to resolve that name and asks for
-// LANGUAGES\UNKNOWN_*.BIN instead. RECOMP_LANG_PREFIX (set by the launcher for
-// Chinese installs) redirects those unresolved requests to the official files.
+// Chinese names in its registry string table, but its runtime language table
+// (0x00d2d7d0) can fail to resolve them and ask for LANGUAGES\UNKNOWN_*.BIN
+// instead. RECOMP_LANG_PREFIX (set by the launcher for Chinese installs)
+// redirects those unresolved requests to the official files.
 static std::string lang_prefix_rewrite(const std::string &asked) {
     static const char *prefix = recomp_env("LANG_PREFIX");
     if (!prefix || !*prefix)

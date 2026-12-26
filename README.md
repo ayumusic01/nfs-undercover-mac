@@ -9,8 +9,11 @@ renderer, native sound and controller support, a settings page (F10) and five co
 > **You need your own personal copy of the game** — *Need for Speed: Undercover* installed on a Windows PC.
 > Not just any copy: the port supports two exact unprotected `nfs.exe` builds — the English Steam 1.0.0.1
 > (`d1ecded0…c7d2e9`) and the Chinese 1.1.2.1 (`2dedfe57…ac4933f`). A disc copy has a different, SecuROM-protected
-> `nfs.exe` and cannot be used. The Chinese build defaults to 简体中文; pass `--language "Chinese (Traditional)"`
-> to `setup.sh` / `setup.py` for 繁體中文. The F10 settings menu follows the game's language (English, Russian or Chinese).
+> `nfs.exe` and cannot be used. The Chinese build defaults to 繁體中文 (the official release's language, with the
+> full CJK glyph set); pass `--language "Chinese (Simplified)"` to `setup.sh` / `setup.py` for 简体中文, or
+> `--language none` for English. The F10 settings menu follows the game's language (English, Russian or Chinese).
+> English 1.0.0.1 ships only a 39 KB CJK glyph subset in `GLOBAL_APT_FONT_*.BUN`, so its `Chinese_Trad_*` text
+> cannot be rendered; use the Chinese 1.1.2.1 build for playable Chinese text.
 >
 > This repository and its releases contain **no game code, no game files and nothing made from game files**. The
 > Setup app carries the port's source code and the scripts of a few settings mods; the game itself is built from your
