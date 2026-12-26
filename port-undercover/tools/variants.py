@@ -11,12 +11,16 @@ Undercover are supported; both are identified by the SHA-256 of nfs.exe:
               "Chinese (Traditional)" selects LANGUAGES\\Chinese_*_*.bin and
               the 0x39001 character-histogram chunk in Chinese_*_Global.bin)
 
-activate() copies the matching variant's three files into ROOT and writes
-build/variant.json with the few launcher settings that depend on the version.
-Nothing in the player's game folder is ever modified.
+activate() copies the matching variant's three files into ROOT, sets the
+`game = "<sha256>"` line in mods/core/nfsu/mod.toml to the detected exe (the
+mod loader rejects every mod whose manifest hash does not prefix-match the
+loaded EXE; core.nfsu carries the render-thread wait-yield hooks the game needs
+to start), and writes build/variant.json with the few launcher settings that
+depend on the version. Nothing in the player's game folder is ever modified.
 """
 import hashlib
 import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -94,6 +98,12 @@ def activate(game, root=ROOT, language="auto"):
         data = src.read_bytes()
         if not dst.is_file() or dst.read_bytes() != data:
             dst.write_bytes(data)
+    mod_toml = root / "mods/core/nfsu/mod.toml"
+    if mod_toml.is_file():
+        text = mod_toml.read_text()
+        patched = re.sub(r'(?m)^game\s*=\s*"[0-9a-fA-F]+"\s*$', 'game = "%s"' % digest, text, count=1)
+        if patched != text:
+            mod_toml.write_text(patched)
     meta_path = root / "build" / "variant.json"
     meta_path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(meta, indent=2, ensure_ascii=False) + "\n"
